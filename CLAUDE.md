@@ -56,7 +56,7 @@ Each stream is tracked separately, so DDL and DML can be deployed on their own c
 - V1: `tenant` (UUID PK, unique `tenant_key`, status, audit columns), with indexes in `V1.2`.
 - V2–V6: the foundation tables from Plane PRODUCTOPS-1 (`organization`, `platform_user`, `role`, `workspace`, `subscription`). The ERD in that ticket lists more tables than its DDL defines; those are not created.
 - V7–V26: the 20 chat tables from PRODUCTOPS-5, each with DDL, index and RLS scripts. RLS is forced and keyed on `app.tenant_id`.
-- V27.1: one index per foreign key, leading on the full key column set. It is numbered after the tables because `outOfOrder(false)` rejects a new file below the highest applied version. A new foreign key needs its index in the same change.
+- V27.1: one index per foreign key, leading on the full key column set. It is numbered after the tables because `outOfOrder(false)` rejects a new file below the highest applied version. A new foreign key needs its index in the same change. The script uses `CREATE INDEX IF NOT EXISTS`. On a database that already holds data, build these indexes with `CREATE INDEX CONCURRENTLY` first (see the header of the script). Don't use CONCURRENTLY inside Flyway: it hangs, because Flyway keeps a transaction open.
 
 Every table has `created_by` and `updated_by`; chat tables also have `comments`. Chat tables reference `platform.tenant`, but `workspace_id` and `user_id` are plain uuid columns with no FK until the ticket's review gates are resolved.
 
