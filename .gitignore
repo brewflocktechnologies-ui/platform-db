@@ -40,8 +40,8 @@ ehthumbs.db
 
 # Environment and secrets
 .env
-.env
-!.env
+.env.*
+!.env.example
 deploy/environments/*.env
 *.pem
 *.key
