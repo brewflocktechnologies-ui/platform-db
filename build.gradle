@@ -1,0 +1,147 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'com.byteflock.platformdb'
+version = '1.0.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Flyway Java API (not the Gradle plugin)
+    implementation 'org.flywaydb:flyway-core:10.11.0'
+    implementation 'org.flywaydb:flyway-database-postgresql:10.11.0'
+    implementation 'org.postgresql:postgresql:42.7.1'
+
+    // CLI and configuration
+    implementation 'commons-cli:commons-cli:1.6.0'
+    implementation 'com.google.code.gson:gson:2.10.1'
+
+    // Testing
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.testcontainers:testcontainers:1.19.3'
+    testImplementation 'org.testcontainers:postgresql:1.19.3'
+}
+
+application {
+    mainClass = 'com.byteflock.platformdb.cli.MigrationRunner'
+}
+
+jar {
+    manifest {
+        attributes 'Main-Class': 'com.byteflock.platformdb.cli.MigrationRunner'
+    }
+}
+
+// Helper function to run migration commands
+def runMigration(String stream, String action) {
+    def classpath = sourceSets.main.runtimeClasspath.asPath
+    def cmd = [
+            'java',
+            '-cp', classpath,
+            'com.byteflock.platformdb.cli.MigrationRunner',
+            '--stream', stream,
+            '--action', action
+    ]
+
+    ProcessBuilder pb = new ProcessBuilder(cmd)
+    pb.inheritIO()
+    Process process = pb.start()
+    int exitCode = process.waitFor()
+
+    if (exitCode != 0) {
+        throw new RuntimeException("Migration failed with exit code $exitCode")
+    }
+}
+
+// DDL stream tasks
+task ddlInfo {
+    description = 'Display DDL migration status'
+    dependsOn 'classes'
+    doLast {
+        runMigration('ddl', 'info')
+    }
+}
+
+task ddlValidate {
+    description = 'Validate DDL migration history'
+    dependsOn 'classes'
+    doLast {
+        runMigration('ddl', 'validate')
+    }
+}
+
+task ddlMigrate {
+    description = 'Apply DDL migrations'
+    dependsOn 'classes'
+    doLast {
+        runMigration('ddl', 'migrate')
+    }
+}
+
+// DML stream tasks
+task dmlInfo {
+    description = 'Display DML migration status'
+    dependsOn 'classes'
+    doLast {
+        runMigration('dml', 'info')
+    }
+}
+
+task dmlValidate {
+    description = 'Validate DML migration history'
+    dependsOn 'classes'
+    doLast {
+        runMigration('dml', 'validate')
+    }
+}
+
+task dmlMigrate {
+    description = 'Apply DML migrations'
+    dependsOn 'classes'
+    doLast {
+        runMigration('dml', 'migrate')
+    }
+}
+
+// Combined tasks
+task dbInfo {
+    description = 'Display complete database migration status'
+    dependsOn 'ddlInfo', 'dmlInfo'
+}
+
+task dbMigrateAll {
+    description = 'Apply DDL followed by DML migrations'
+    dependsOn 'ddlMigrate', 'dmlMigrate'
+}
+
+task dbVerify {
+    description = 'Execute database verification suite'
+    dependsOn 'classes'
+    doLast {
+        def classpath = sourceSets.main.runtimeClasspath.asPath
+        def cmd = [
+                'java',
+                '-cp', classpath,
+                'com.byteflock.platformdb.cli.MigrationRunner',
+                '--action', 'verify'
+        ]
+
+        ProcessBuilder pb = new ProcessBuilder(cmd)
+        pb.inheritIO()
+        Process process = pb.start()
+        int exitCode = process.waitFor()
+
+        if (exitCode != 0) {
+            throw new RuntimeException("Verification failed with exit code $exitCode")
+        }
+    }
+}

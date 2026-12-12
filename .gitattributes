@@ -1,0 +1,14 @@
+# Store text as LF in git so shell scripts, Dockerfile and CI files run on Linux.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files are never converted.
+*.jar binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.zip binary

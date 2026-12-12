@@ -1,0 +1,89 @@
+QUICKSTART GUIDE — Local Database Migration Setup
+
+This is a Flyway-based PostgreSQL migration repository.
+
+PREREQUISITES:
+1. Java 25 (required)
+   - Windows: Download from https://www.oracle.com/java/technologies/downloads/#java25
+   - Or: winget install EclipseAdoptium.Temurin.25.JDK
+   - Verify: java -version (should show Java 25)
+
+2. Docker Desktop (required for PostgreSQL)
+   - Download: https://www.docker.com/products/docker-desktop
+   - Start Docker Desktop before running migrations
+
+SETUP (One-time):
+
+1. Extract the ZIP file to your desired location
+
+2. Set JAVA_HOME environment variable to Java 25:
+   Windows (PowerShell as Admin):
+   [Environment]::SetEnvironmentVariable("JAVA_HOME", "C:\Program Files\Eclipse Adoptium\jdk-25.0.5.10002-hotspot", "User")
+
+3. Close and reopen your terminal/IDE for JAVA_HOME to take effect
+
+4. Verify setup:
+   java -version (should show OpenJDK 25)
+   docker version (should show Docker version)
+
+USAGE:
+
+Start local database:
+  docker compose up -d postgres
+
+Check if PostgreSQL is healthy:
+  docker compose ps
+
+View DDL migration status:
+  .\gradlew.bat ddlInfo
+
+Apply DDL migrations:
+  .\gradlew.bat ddlMigrate
+
+View DML migration status:
+  .\gradlew.bat dmlInfo
+
+Apply DML migrations:
+  .\gradlew.bat dmlMigrate
+
+Apply all migrations (DDL then DML):
+  .\gradlew.bat dbMigrateAll
+
+Verify database:
+  .\gradlew.bat dbVerify
+
+Stop database:
+  docker compose down
+
+Stop database and remove data:
+  docker compose down -v
+
+TROUBLESHOOTING:
+
+Error: "JAVA_HOME is not set to Java 25"
+  → Set JAVA_HOME and restart terminal
+
+Error: "Docker daemon is not running"
+  → Start Docker Desktop
+
+Error: "Migration already applied"
+  → This is normal. Flyway tracks applied migrations.
+
+Error: "Could not connect to database"
+  → Check if PostgreSQL container is healthy: docker compose ps
+  → Check logs: docker compose logs postgres
+
+DATABASE ACCESS:
+  Host: 127.0.0.1
+  Port: 5432
+  User: postgres
+  Password: postgres
+  Database: mydb
+
+NEXT STEPS:
+  1. Create new migrations in db/migrations/ddl/versioned/ (DDL changes)
+  2. Create new migrations in db/migrations/dml/versioned/ (data changes)
+  3. Use naming: V<TIMESTAMP>__<description>.sql (e.g., V202612120004__add_users_table.sql)
+  4. Run ./gradlew.bat ddlMigrate or ./gradlew.bat dmlMigrate
+
+For detailed architecture, see the original design document from your boss.

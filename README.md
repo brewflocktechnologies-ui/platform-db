@@ -26,6 +26,3 @@ Contributions are always welcome! If you have any ideas for how to improve this 
 ## License
 
 This repository is licensed under the Apache-2.0 license. See the [LICENSE](LICENSE) file for details.
-
-
-

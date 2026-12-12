@@ -1,0 +1,70 @@
+name: Migrate database
+
+# Manual, per environment. Requires a GitHub Environment (qa, uat, prod) with:
+#   variables: DB_URL, DB_USER (migrator role)
+#   secrets:   DB_PASSWORD
+# Set required reviewers on uat and prod in the GitHub Environment settings.
+#
+# Runs on a self-hosted runner inside the network that can reach the database
+# (GitHub-hosted runners cannot reach a private VPS database).
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [qa, uat, prod]
+        required: true
+      action:
+        description: Runner action
+        type: choice
+        options: [info, migrate, verify]
+        default: info
+        required: true
+
+jobs:
+  migrate:
+    runs-on: [self-hosted, platform-db]
+    environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      DB_URL: ${{ vars.DB_URL }}
+      DB_USER: ${{ vars.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      ACTION: ${{ inputs.action }}
+      IMAGE: platform-db-migrator:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build migrator image from this commit
+        run: docker build -t "$IMAGE" .
+
+      - name: Backup before migrate (prod)
+        if: inputs.environment == 'prod' && inputs.action == 'migrate'
+        run: |
+          set -euo pipefail
+          hp=${DB_URL#jdbc:postgresql://}
+          hostport=${hp%%/*}
+          db=${hp#*/}
+          host=${hostport%%:*}
+          port=${hostport#*:}
+          mkdir -p backup
+          # pg_dump runs from the server-matching image, so client and server versions agree.
+          docker run --rm --network host -e PGPASSWORD="$DB_PASSWORD" -v "$PWD/backup:/backup" \
+            postgres:18-alpine pg_dump -h "$host" -p "$port" -U "$DB_USER" -d "$db" -Fc \
+            -f "/backup/pre-migrate-$(date -u +%Y%m%dT%H%M%SZ).dump"
+
+      - name: Upload backup
+        if: inputs.environment == 'prod' && inputs.action == 'migrate'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-migrate-backup-${{ github.sha }}
+          path: backup/
+          retention-days: 90
+
+      - name: Run migrator
+        run: |
+          docker run --rm --network host \
+            -e ENVIRONMENT -e DB_URL -e DB_USER -e DB_PASSWORD \
+            "$IMAGE" --action "$ACTION"

@@ -1,0 +1,2 @@
+// Fixed root project name: keeps build/install/platform-db stable regardless of checkout folder (e.g. CI).
+rootProject.name = 'platform-db'

@@ -1,0 +1,49 @@
+-- One-time bootstrap per database. Run as the database admin (superuser), NOT via Flyway.
+-- Flyway cannot create roles, and role setup must not be part of the versioned migration history.
+--
+-- Usage (password passed in, never stored in this file):
+--   psql "postgresql://<admin>@<host>:5432/<db>" -v ON_ERROR_STOP=1 \
+--        -v migrator_password="$MIGRATOR_PW" -v app_password="$APP_PW" -f ops/bootstrap/roles.sql
+--
+-- Idempotent: safe to re-run; it creates missing roles and resets their passwords.
+
+\set ON_ERROR_STOP on
+
+-- 1. Roles
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_migrator') THEN
+        CREATE ROLE platform_migrator LOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_app') THEN
+        CREATE ROLE platform_app LOGIN;
+    END IF;
+END
+$$;
+
+ALTER ROLE platform_migrator PASSWORD :'migrator_password';
+ALTER ROLE platform_app PASSWORD :'app_password';
+
+-- 2. Schema owned by the migrator, so only it can create or alter objects.
+-- The migrator needs CREATE on the database: V1.1 runs CREATE SCHEMA IF NOT EXISTS, which checks this even when the schema exists.
+DO $$
+BEGIN
+    EXECUTE format('GRANT CREATE ON DATABASE %I TO platform_migrator', current_database());
+END
+$$;
+CREATE SCHEMA IF NOT EXISTS platform AUTHORIZATION platform_migrator;
+
+-- Flyway history tables are created in the default schema (public).
+-- PostgreSQL 15+ no longer grants CREATE on public by default, so grant it to the migrator only.
+GRANT CREATE ON SCHEMA public TO platform_migrator;
+
+-- 3. App role: data access only, no DDL.
+GRANT USAGE ON SCHEMA platform TO platform_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA platform TO platform_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA platform TO platform_app;
+
+-- 4. Objects created later by the migrator inherit the same grants.
+ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO platform_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform
+    GRANT USAGE, SELECT ON SEQUENCES TO platform_app;

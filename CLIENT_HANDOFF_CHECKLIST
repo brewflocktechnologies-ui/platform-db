@@ -1,0 +1,110 @@
+CLIENT SYSTEM HANDOFF CHECKLIST
+
+After extracting the ZIP on the client system, follow these steps:
+
+STEP 1: Verify Java 25
+[ ] Run: java -version
+    Expected: OpenJDK 25.0.5 or similar
+    If missing: Run SETUP_ENV.ps1 (PowerShell as Admin) or install manually
+
+STEP 2: Configure Environment
+[ ] Run: .\SETUP_ENV.ps1 (PowerShell as Admin)
+    This will:
+    - Detect Java 25
+    - Set JAVA_HOME environment variable
+    - Verify Docker installation
+    - Display next steps
+
+STEP 3: Restart Terminal/IDE
+[ ] Close current terminal/IDE
+[ ] Reopen so JAVA_HOME takes effect
+
+STEP 4: Start Docker
+[ ] Start Docker Desktop application
+[ ] Wait for "Docker is running" message in system tray
+
+STEP 5: Start PostgreSQL
+[ ] Run: docker compose up -d postgres
+    Expected: Container "platform-db-local" starts
+
+STEP 6: Verify Container
+[ ] Run: docker compose ps
+    Expected: postgres container status is "healthy"
+    If not healthy, wait 10-15 seconds and retry
+
+STEP 7: Test Migrations (First Run Only)
+[ ] Run: .\gradlew.bat ddlInfo
+    Expected: Shows "No migrations found" initially (first run)
+    This confirms connection to database works
+
+STEP 8: Apply Migrations
+[ ] Run: .\gradlew.bat ddlMigrate
+    Expected: "Applied 1 DDL migration(s)" or "is up to date"
+
+[ ] Run: .\gradlew.bat dmlMigrate
+    Expected: "Applied 1 DML migration(s)" or "is up to date"
+
+STEP 9: Verify Database
+[ ] Run: .\gradlew.bat dbVerify
+    Expected: "Database verification complete" with no errors
+
+STEP 10: Check Database Schema
+[ ] Connect to database using any PostgreSQL client:
+    Host: 127.0.0.1
+    Port: 5432
+    User: postgres
+    Password: postgres
+    Database: mydb
+
+[ ] Verify tables exist:
+    - platform.tenant (with columns: id, tenant_key, name, status, etc.)
+    - Should show flyway_ddl_history and flyway_dml_history tables
+
+TROUBLESHOOTING:
+
+Problem: "JAVA_HOME is set but Java 25 not found"
+Solution:
+  1. Uninstall current Java version
+  2. Install Java 25 from: https://www.oracle.com/java/technologies/downloads/#java25
+  3. Run SETUP_ENV.ps1 again
+
+Problem: "Docker daemon not running"
+Solution:
+  1. Open Docker Desktop application
+  2. Wait for status to show "running"
+  3. Retry docker compose commands
+
+Problem: "Connection refused to database"
+Solution:
+  1. Run: docker compose ps (verify postgres is healthy)
+  2. Run: docker compose logs postgres (check for errors)
+  3. Run: docker compose down -v && docker compose up -d postgres (restart fresh)
+
+Problem: "Gradle build fails"
+Solution:
+  1. Run: .\gradlew.bat clean build
+  2. If still fails, check that JAVA_HOME points to Java 25
+
+NEXT STEPS FOR CLIENT:
+
+1. Create new migrations:
+   - DDL: db/migrations/ddl/versioned/V<TIMESTAMP>__<description>.sql
+   - DML: db/migrations/dml/versioned/V<TIMESTAMP>__<description>.sql
+
+2. Use naming convention: V<TIMESTAMP>__<description>.sql
+   Example: V202612120005__add_users_table.sql
+
+3. Apply migrations:
+   - .\gradlew.bat ddlMigrate (for DDL)
+   - .\gradlew.bat dmlMigrate (for DML)
+
+4. For compensating migrations (rollback-forward):
+   - Create new migration with opposite operation
+   - Example: If V1 added column, V2 removes it
+   - Never modify or delete applied migrations
+
+STATUS: ✓ READY FOR LOCAL DEVELOPMENT
+
+All local development setup is complete.
+Database migrations can now be managed independently.
+Schema and data changes are version-controlled in git.

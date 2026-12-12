@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mydb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ENVIRONMENT: local
+      DB_URL: jdbc:postgresql://localhost:5432/mydb
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check migration file names
+        run: |
+          bad=$(find db/migrations -name '*.sql' | grep -Ev '/V[0-9]+(\.[0-9]+)?__[a-z0-9_]+\.sql$' || true)
+          if [ -n "$bad" ]; then
+            echo "Migration files do not match V<n>[.<m>]__<name>.sql:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Migrate empty database
+        run: ./gradlew --no-daemon dbMigrateAll
+
+      - name: Verify history
+        run: ./gradlew --no-daemon dbVerify
+
+      - name: Second run must be a no-op
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon dbMigrateAll | tee rerun.log
+          if grep -q "Applied" rerun.log; then
+            echo "Re-running migrations applied changes; migrations are not idempotent."
+            exit 1
+          fi
+
+      - name: Build migrator image
+        run: docker build -t platform-db-migrator:ci .
