@@ -47,3 +47,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO platform_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform
     GRANT USAGE, SELECT ON SEQUENCES TO platform_app;
+
+-- 5. Limits for the app role's sessions. They apply to sessions opened after this runs, so restart
+--    the application (or recycle its pool) afterwards. The migrator keeps the unlimited defaults.
+--    statement_timeout: must stay below the application's JDBC socketTimeout (90 s in platform-core).
+--    lock_timeout: a request waiting on a row lock fails fast instead of queueing behind a long transaction.
+--    idle_in_transaction_session_timeout: a forgotten open transaction cannot hold locks or block vacuum.
+ALTER ROLE platform_app SET statement_timeout = '60s';
+ALTER ROLE platform_app SET lock_timeout = '10s';
+ALTER ROLE platform_app SET idle_in_transaction_session_timeout = '60s';

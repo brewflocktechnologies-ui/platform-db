@@ -7,6 +7,9 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: mydb
       PGDATA: /var/lib/postgresql/data/pgdata
+    # track_io_timing: record block read/write time (pg_stat_database, EXPLAIN BUFFERS).
+    # log_min_duration_statement: log any statement slower than 500 ms.
+    command: ["postgres", "-c", "track_io_timing=on", "-c", "log_min_duration_statement=500"]
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
