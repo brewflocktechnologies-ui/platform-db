@@ -24,7 +24,7 @@ STEP 4: Start Docker
 [ ] Wait for "Docker is running" message in system tray
 
 STEP 5: Start PostgreSQL
-[ ] Run: docker compose up -d postgres
+[ ] In the platform stack folder (INFRA\platform-infra) run: docker compose up -d postgres
     Expected: Container "platform-db-local" starts
 
 STEP 6: Verify Container
@@ -78,7 +78,8 @@ Problem: "Connection refused to database"
 Solution:
   1. Run: docker compose ps (verify postgres is healthy)
   2. Run: docker compose logs postgres (check for errors)
-  3. Run: docker compose down -v && docker compose up -d postgres (restart fresh)
+  3. To restart fresh (WIPES the database), in the stack folder:
+     docker compose rm -sf postgres; docker volume rm platform-db_postgres_data; docker compose up -d postgres
 
 Problem: "Gradle build fails"
 Solution:

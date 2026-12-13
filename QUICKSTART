@@ -28,7 +28,8 @@ SETUP (One-time):
 
 USAGE:
 
-Start local database:
+Start local database (this repository has no compose file; run docker compose
+commands in the platform stack folder, INFRA\platform-infra):
   docker compose up -d postgres
 
 Check if PostgreSQL is healthy:
@@ -53,10 +54,10 @@ Verify database:
   .\gradlew.bat dbVerify
 
 Stop database:
-  docker compose down
+  docker compose stop postgres
 
-Stop database and remove data:
-  docker compose down -v
+Remove the database and all its data:
+  docker compose rm -sf postgres; docker volume rm platform-db_postgres_data
 
 TROUBLESHOOTING:
 
