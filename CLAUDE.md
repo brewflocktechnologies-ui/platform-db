@@ -10,7 +10,7 @@ Requires Java 25 (`sourceCompatibility` in `build.gradle`) and Docker for the lo
 
 ## Commands
 
-Run from the repo root. Use `.\gradlew.bat` on Windows or `./gradlew` elsewhere.
+This repository has no compose file. The database server comes from the platform stack: run the `docker compose` lines in `INFRA\platform-infra`, and the Gradle lines from this repo's root. Use `.\gradlew.bat` on Windows or `./gradlew` elsewhere. `docker compose up -d` there also applies pending migrations from this checkout and then `roles.sql`.
 
 ```powershell
 docker compose up -d postgres          # local Postgres 18 on 127.0.0.1:5432, db "mydb", user/pass postgres/postgres
@@ -21,7 +21,7 @@ docker compose ps                      # wait for "healthy"
 .\gradlew.bat dbMigrateAll             # DDL then DML
 .\gradlew.bat dbVerify                 # validate both history tables
 .\gradlew.bat clean build              # compile + jar
-docker compose down -v                 # stop and wipe the local DB volume
+docker compose rm -sf postgres; docker volume rm platform-db_postgres_data   # in the stack folder: WIPES the local database
 ```
 
 Other entry points:
@@ -56,6 +56,7 @@ Each stream is tracked separately, so DDL and DML can be deployed on their own c
 - V1: `tenant` (UUID PK, unique `tenant_key`, status, audit columns), with indexes in `V1.2`.
 - V2–V6: the foundation tables from Plane PRODUCTOPS-1 (`organization`, `platform_user`, `role`, `workspace`, `subscription`). The ERD in that ticket lists more tables than its DDL defines; those are not created.
 - V7–V26: the 20 chat tables from PRODUCTOPS-5, each with DDL, index and RLS scripts. RLS is forced and keyed on `app.tenant_id`.
+- V27.1: one index per foreign key, leading on the full key column set. It is numbered after the tables because `outOfOrder(false)` rejects a new file below the highest applied version. A new foreign key needs its index in the same change. The script uses `CREATE INDEX IF NOT EXISTS`. On a database that already holds data, build these indexes with `CREATE INDEX CONCURRENTLY` first (see the header of the script). Don't use CONCURRENTLY inside Flyway: it hangs, because Flyway keeps a transaction open.
 
 Every table has `created_by` and `updated_by`; chat tables also have `comments`. Chat tables reference `platform.tenant`, but `workspace_id` and `user_id` are plain uuid columns with no FK until the ticket's review gates are resolved.
 
@@ -66,7 +67,8 @@ DML seeds three tenants and adds a fourth (`qa-team`). Both seed files use `ON C
 ## Gotchas
 
 - Everything for non-local environments lives in `deploy/` and is not in use yet (local only). See `deploy/README.md`.
-- Local credentials are `postgres`/`postgres` in `compose.yaml` and the `.env.example` defaults. Those are local-only. Non-local values come from git-ignored `deploy/environments/*.env` files or CI secrets, never from committed files.
+- Local credentials are `postgres`/`postgres` in the platform stack's compose file and the `.env.example` defaults. Those are local-only. Non-local values come from git-ignored `deploy/environments/*.env` files or CI secrets, never from committed files.
 - Gradle uses the relative path `db/migrations/...`, so run tasks from the repo root, not from a subfolder.
 - Line endings: `.gitattributes` stores text as LF; only `*.bat`, `*.cmd` and `*.ps1` are CRLF. Keep `gradlew` LF and `100755` in git, or the Linux Docker build and CI fail.
 - `gradle/wrapper/gradle-wrapper.jar` is tracked. It is not ignored.
+- Server settings (`track_io_timing`, `log_min_duration_statement`) are `-c` flags on the postgres `command` in the platform stack's compose file and `deploy/compose.vps.yaml`; changing them recreates the container (the data volume is kept). Session limits for the application (`statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`) are `ALTER ROLE platform_app SET ...` in `deploy/ops/bootstrap/roles.sql`, not server-wide, so migrations stay unlimited.

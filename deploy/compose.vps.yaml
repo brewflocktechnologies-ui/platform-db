@@ -16,7 +16,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-mydb}
       PGDATA: /var/lib/postgresql/data/pgdata
     # Preload is a server setting, so it goes on the command line (POSTGRES_INITDB_ARGS only affects initdb).
-    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "track_io_timing=on", "-c", "log_min_duration_statement=500"]
     ports:
       # Bind to localhost only; expose the DB to the network through an SSH tunnel or private network, never directly.
       - "127.0.0.1:5432:5432"

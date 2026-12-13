@@ -24,7 +24,7 @@ Repo: this project (`db/migrations/{ddl,dml}/versioned/`). Read `CLAUDE.md` firs
    - Keep `__` between version and description; underscores inside the description.
    - Each file must be a single, idempotent-by-intent script for its concern; no `IF NOT EXISTS` tricks to hide errors.
 5. **Create the branch** from `main`: `story/<workitem>` (e.g. `story/PRODUCTOPS-4`). Do not commit to `main`.
-6. **Apply locally.** `docker compose up -d postgres` and wait for healthy. Then:
+6. **Apply locally.** `docker compose up -d postgres` in `INFRA\platform-infra` and wait for healthy. Then:
    - `.\gradlew.bat ddlInfo` / `dmlInfo` (before)
    - `.\gradlew.bat ddlMigrate` / `dmlMigrate` (or `dbMigrateAll`)
    - `.\gradlew.bat dbVerify`
