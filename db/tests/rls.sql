@@ -57,6 +57,9 @@ INSERT INTO platform.organization (id, tenant_id, name) VALUES
     ('20000000-0000-4000-8000-ffffffffff0a', '00000000-0000-4000-8000-ffffffffff0a', 'A org'),
     ('20000000-0000-4000-8000-ffffffffff0b', '00000000-0000-4000-8000-ffffffffff0b', 'B org');
 
+INSERT INTO platform.workspace (id, tenant_id, organization_id, name) VALUES
+    ('30000000-0000-4000-8000-ffffffffff0b', '00000000-0000-4000-8000-ffffffffff0b', '20000000-0000-4000-8000-ffffffffff0b', 'B ws');
+
 SET LOCAL ROLE platform_app;
 
 DO $$
@@ -130,6 +133,22 @@ BEGIN
         RAISE EXCEPTION 'tenant A referenced a tenant B organization';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;
+    -- Workspaces and their memberships stay within one tenant and one level of role
+    BEGIN
+        INSERT INTO platform.workspace_membership (tenant_id, workspace_id, user_id, role_code)
+        VALUES (a, '30000000-0000-4000-8000-ffffffffff0b', '10000000-0000-4000-8000-ffffffffff01', 'WORKSPACE_MEMBER');
+        RAISE EXCEPTION 'tenant A added a member to a tenant B workspace';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO platform.organization_membership (tenant_id, organization_id, user_id, role_code)
+        VALUES (a, '20000000-0000-4000-8000-ffffffffff0a', '10000000-0000-4000-8000-ffffffffff01', 'WORKSPACE_MEMBER');
+        RAISE EXCEPTION 'a workspace role was accepted as an organization role';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    IF (SELECT count(*) FROM platform.workspace) <> 0 THEN
+        RAISE EXCEPTION 'tenant A sees a tenant B workspace';
+    END IF;
     BEGIN
         CREATE TABLE platform.rls_test (i int);
         RAISE EXCEPTION 'the application role can create tables';
