@@ -1,6 +1,6 @@
 ---
 name: flyway-migration
-description: Turn a Plane work item (e.g. PRODUCTOPS-4) into Flyway migration scripts for this repo, apply and check them on local Docker Postgres, get human approval, then commit to story/<workitem> off main and open a PR. Use when a developer gives a Plane work item key and asks for a migration, DB change, or schema/seed script.
+description: Turn a Plane work item (e.g. PRODUCTOPS-4) into Flyway migration scripts for this repo, apply and check them on local Docker Postgres, get human approval, then commit to story/<workitem> off dev and open a PR. Use when a developer gives a Plane work item key and asks for a migration, DB change, or schema/seed script.
 ---
 
 # Flyway migration from a Plane work item
@@ -23,7 +23,7 @@ Repo: this project (`db/migrations/{ddl,dml}/versioned/`). Read `CLAUDE.md` firs
    - Table number is the next free `<n>` in that stream; script number restarts at 1 per table.
    - Keep `__` between version and description; underscores inside the description.
    - Each file must be a single, idempotent-by-intent script for its concern; no `IF NOT EXISTS` tricks to hide errors.
-5. **Create the branch** from `main`: `story/<workitem>` (e.g. `story/PRODUCTOPS-4`). Do not commit to `main`.
+5. **Create the branch** from the latest `origin/dev`: `story/<workitem>` (e.g. `story/PRODUCTOPS-4`). Do not commit to `dev` or `main`.
 6. **Apply locally.** `docker compose up -d postgres` in `INFRA\platform-infra` and wait for healthy. Then:
    - `.\gradlew.bat ddlInfo` / `dmlInfo` (before)
    - `.\gradlew.bat ddlMigrate` / `dmlMigrate` (or `dbMigrateAll`)
@@ -34,7 +34,7 @@ Repo: this project (`db/migrations/{ddl,dml}/versioned/`). Read `CLAUDE.md` firs
 7. **If anything fails** (Flyway error, failed check): stop. Report the error and the failing file. Leave the work uncommitted. Ask the human whether to fix the SQL and re-run. Do not auto-retry.
 8. **Approval gate.** Print a summary in chat: ticket key and title, files created with stream and version, the SQL, check results, and the object check. Wait for the human to type approval. No approval, no commit.
 9. **Commit and push.** Commit message: `PRODUCTOPS-4: <ticket title>`, with the migration files only. Push `story/PRODUCTOPS-4`.
-10. **Open the PR** with `gh pr create` against `main`. Title: `PRODUCTOPS-4: <ticket title>`. Body: Plane link, file list, check results, and the approval record (the typed approval and time). Never run `gh pr merge`; humans merge.
+10. **Open the PR** with `gh pr create --base dev`. Title: `PRODUCTOPS-4: <ticket title>`. Body: Plane link, file list, check results, and the approval record (the typed approval and time). Never run `gh pr merge`; humans merge.
 
 ## Environments
 
