@@ -12,12 +12,22 @@ BEGIN
                  AND NOT (c.relrowsecurity AND c.relforcerowsecurity)) THEN
         RAISE EXCEPTION 'a table with tenant_id lacks forced row-level security';
     END IF;
+    -- Every policy restricts to the tenant of the transaction, except these, which restrict to its user
     IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform'
+                 AND policyname NOT IN ('member_read', 'own_memberships', 'own_requests')
                  AND (qual IS NULL OR with_check IS NULL
                       OR qual NOT LIKE '%app.tenant_id%' OR with_check NOT LIKE '%app.tenant_id%')) THEN
         RAISE EXCEPTION 'a policy does not restrict both reads and writes to app.tenant_id';
     END IF;
-    IF EXISTS (SELECT 1 FROM unnest(ARRAY['tenant', 'product', 'plan', 'capability', 'plan_capability', 'permission', 'role', 'role_permission']) AS t
+    IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform'
+                 AND ((policyname IN ('member_read', 'own_memberships') AND (cmd <> 'SELECT' OR qual NOT LIKE '%app.user_id%'))
+                      OR (policyname = 'own_requests' AND (qual NOT LIKE '%app.user_id%' OR with_check NOT LIKE '%app.user_id%')))) THEN
+        RAISE EXCEPTION 'a user-scoped policy writes, or does not restrict to app.user_id';
+    END IF;
+    IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'platform.tenant'::regclass) THEN
+        RAISE EXCEPTION 'platform.tenant lacks forced row-level security';
+    END IF;
+    IF EXISTS (SELECT 1 FROM unnest(ARRAY['product', 'plan', 'capability', 'plan_capability', 'permission', 'role', 'role_permission']) AS t
                WHERE has_table_privilege('platform_app', 'platform.' || t, 'INSERT, UPDATE'))
        OR has_table_privilege('platform_app', 'platform.tenant_audit_event', 'UPDATE') THEN
         RAISE EXCEPTION 'the application role may write a read-only table or change an audit event';
@@ -36,6 +46,13 @@ $$;
 INSERT INTO platform.tenant (id, tenant_key, name) VALUES
     ('00000000-0000-4000-8000-ffffffffff0a', 'rls-test-a', 'A'),
     ('00000000-0000-4000-8000-ffffffffff0b', 'rls-test-b', 'B');
+INSERT INTO platform.platform_user (id) VALUES ('10000000-0000-4000-8000-ffffffffff01');
+INSERT INTO platform.tenant_membership (tenant_id, user_id, role_code) VALUES
+    ('00000000-0000-4000-8000-ffffffffff0a', '10000000-0000-4000-8000-ffffffffff01', 'TENANT_OWNER'),
+    ('00000000-0000-4000-8000-ffffffffff0b', '10000000-0000-4000-8000-ffffffffff01', 'TENANT_OWNER');
+INSERT INTO platform.platform_user (id) VALUES ('10000000-0000-4000-8000-ffffffffff02');
+INSERT INTO platform.idempotency_request (user_id, idempotency_key, request_hash, resource_id) VALUES
+    ('10000000-0000-4000-8000-ffffffffff02', 'rls-test-key', 'x', '00000000-0000-4000-8000-ffffffffff0a');
 INSERT INTO platform.organization (id, tenant_id, name) VALUES
     ('20000000-0000-4000-8000-ffffffffff0a', '00000000-0000-4000-8000-ffffffffff0a', 'A org'),
     ('20000000-0000-4000-8000-ffffffffff0b', '00000000-0000-4000-8000-ffffffffff0b', 'B org');
@@ -51,7 +68,44 @@ BEGIN
         RAISE EXCEPTION 'rows visible without a tenant';
     END IF;
 
+    IF (SELECT count(*) FROM platform.tenant) <> 0 THEN
+        RAISE EXCEPTION 'tenants visible without a tenant or a user';
+    END IF;
+
+    -- A user alone sees exactly their own tenants and memberships, and can change nothing
+    PERFORM set_config('app.user_id', '10000000-0000-4000-8000-ffffffffff01', true);
+    IF (SELECT array_agg(id ORDER BY id) FROM platform.tenant) IS DISTINCT FROM ARRAY[a, b]
+       OR (SELECT array_agg(tenant_id ORDER BY tenant_id) FROM platform.tenant_membership) IS DISTINCT FROM ARRAY[a, b] THEN
+        RAISE EXCEPTION 'a user does not see exactly their own tenants and memberships';
+    END IF;
+    IF (SELECT count(*) FROM platform.idempotency_request) <> 0 THEN
+        RAISE EXCEPTION 'another user''s idempotency keys are visible';
+    END IF;
+    UPDATE platform.tenant_membership SET status = 'REVOKED';
+    IF FOUND THEN
+        RAISE EXCEPTION 'a membership was written without a tenant';
+    END IF;
+    UPDATE platform.tenant SET name = 'x';
+    IF FOUND THEN
+        RAISE EXCEPTION 'a tenant was written without a tenant';
+    END IF;
+    -- With a tenant selected the user must add nothing: B stays out although the user belongs to it
     PERFORM set_config('app.tenant_id', a::text, true);
+    IF (SELECT array_agg(id) FROM platform.tenant) IS DISTINCT FROM ARRAY[a]
+       OR EXISTS (SELECT 1 FROM platform.tenant_membership WHERE tenant_id <> a) THEN
+        RAISE EXCEPTION 'tenant A does not see exactly its own tenant and memberships';
+    END IF;
+    PERFORM set_config('app.user_id', '', true);
+    BEGIN
+        INSERT INTO platform.tenant (tenant_key, name) VALUES ('rls-test-c', 'C');
+        RAISE EXCEPTION 'a tenant row was written for another tenant id';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+        UPDATE platform.tenant_membership SET role_code = 'WORKSPACE_MEMBER';
+        RAISE EXCEPTION 'a workspace role was accepted as a tenant role';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
     IF (SELECT array_agg(tenant_id) FROM platform.organization) IS DISTINCT FROM ARRAY[a] THEN
         RAISE EXCEPTION 'tenant A does not see exactly its own rows';
     END IF;
