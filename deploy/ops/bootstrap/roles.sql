@@ -5,6 +5,8 @@
 --   psql "postgresql://<admin>@<host>:5432/<db>" -v ON_ERROR_STOP=1 \
 --        -v migrator_password="$MIGRATOR_PW" -v app_password="$APP_PW" -f ops/bootstrap/roles.sql
 --
+-- Optional: -v monitor_password="$MONITOR_PW" also creates the read-only platform_monitor role (section 6).
+--
 -- Idempotent: safe to re-run; it creates missing roles and resets their passwords.
 
 \set ON_ERROR_STOP on
@@ -57,3 +59,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform
 ALTER ROLE platform_app SET statement_timeout = '60s';
 ALTER ROLE platform_app SET lock_timeout = '10s';
 ALTER ROLE platform_app SET idle_in_transaction_session_timeout = '60s';
+
+-- 6. Monitoring role, created only when a password is passed (-v monitor_password=...). It reads server
+--    statistics through pg_monitor and has no access to the platform schema.
+\if :{?monitor_password}
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_monitor') THEN
+        CREATE ROLE platform_monitor LOGIN CONNECTION LIMIT 5;
+    END IF;
+END
+$$;
+ALTER ROLE platform_monitor PASSWORD :'monitor_password';
+GRANT pg_monitor TO platform_monitor;
+\endif
