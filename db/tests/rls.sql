@@ -12,9 +12,10 @@ BEGIN
                  AND NOT (c.relrowsecurity AND c.relforcerowsecurity)) THEN
         RAISE EXCEPTION 'a table with tenant_id lacks forced row-level security';
     END IF;
-    -- Every policy restricts to the tenant of the transaction, except these, which restrict to its user
+    -- Every policy restricts to the tenant of the transaction, except these: three restrict to its user, and
+    -- unscoped_read (checked below) lets a worker find the tenants with due chat work (adr-002)
     IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform'
-                 AND policyname NOT IN ('member_read', 'own_memberships', 'own_requests')
+                 AND policyname NOT IN ('member_read', 'own_memberships', 'own_requests', 'unscoped_read')
                  AND (qual IS NULL OR with_check IS NULL
                       OR qual NOT LIKE '%app.tenant_id%' OR with_check NOT LIKE '%app.tenant_id%')) THEN
         RAISE EXCEPTION 'a policy does not restrict both reads and writes to app.tenant_id';
@@ -23,6 +24,17 @@ BEGIN
                  AND ((policyname IN ('member_read', 'own_memberships') AND (cmd <> 'SELECT' OR qual NOT LIKE '%app.user_id%'))
                       OR (policyname = 'own_requests' AND (qual NOT LIKE '%app.user_id%' OR with_check NOT LIKE '%app.user_id%')))) THEN
         RAISE EXCEPTION 'a user-scoped policy writes, or does not restrict to app.user_id';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform' AND policyname = 'unscoped_read'
+                 AND (tablename <> 'chat_pending_work' OR cmd <> 'SELECT'
+                      OR qual <> '(NULLIF(current_setting(''app.tenant_id''::text, true), ''''::text) IS NULL)')) THEN
+        RAISE EXCEPTION 'unscoped_read is not a read of chat_pending_work limited to sessions without a tenant';
+    END IF;
+    -- What a session without a tenant can read must stay ids and times
+    IF (SELECT array_agg(column_name::text ORDER BY column_name::text) FROM information_schema.columns
+        WHERE table_schema = 'platform' AND table_name = 'chat_pending_work')
+       IS DISTINCT FROM ARRAY['due_at', 'kind', 'tenant_id'] THEN
+        RAISE EXCEPTION 'chat_pending_work holds more than tenant_id, kind and due_at';
     END IF;
     IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'platform.tenant'::regclass) THEN
         RAISE EXCEPTION 'platform.tenant lacks forced row-level security';
