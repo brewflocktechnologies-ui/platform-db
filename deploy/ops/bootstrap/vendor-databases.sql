@@ -1,7 +1,7 @@
--- Databases for third-party services of the platform stack (Keycloak). Run as the database admin,
+-- Databases for third-party services of the platform stack (Keycloak, Unleash). Run as the database admin,
 -- like roles.sql. Each service owns its database and creates its own tables; none of them touches the
 -- application database. Idempotent. A database is created only when its password is passed:
---   psql ... -v keycloak_password="$KC_PW" -f ops/bootstrap/vendor-databases.sql
+--   psql ... -v keycloak_password="$KC_PW" -v unleash_password="$UNLEASH_PW" -f ops/bootstrap/vendor-databases.sql
 -- An `openfga` database made by an earlier version of this file is left as it is (platform-infra ADR 0003).
 
 \set ON_ERROR_STOP on
@@ -11,6 +11,13 @@ SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHE
 ALTER ROLE keycloak PASSWORD :'keycloak_password';
 SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'keycloak')\gexec
 REVOKE CONNECT, TEMPORARY ON DATABASE keycloak FROM PUBLIC;
+\endif
+
+\if :{?unleash_password}
+SELECT 'CREATE ROLE unleash LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'unleash')\gexec
+ALTER ROLE unleash PASSWORD :'unleash_password';
+SELECT 'CREATE DATABASE unleash OWNER unleash' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'unleash')\gexec
+REVOKE CONNECT, TEMPORARY ON DATABASE unleash FROM PUBLIC;
 \endif
 
 -- Keep those service roles out of the application database: by default anyone may connect to a database.
