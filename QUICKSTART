@@ -79,7 +79,7 @@ DATABASE ACCESS:
   Port: 5432
   User: postgres
   Password: postgres
-  Database: mydb
+  Database: platform
 
 NEXT STEPS:
   1. Create new migrations in db/migrations/ddl/versioned/ (DDL changes)

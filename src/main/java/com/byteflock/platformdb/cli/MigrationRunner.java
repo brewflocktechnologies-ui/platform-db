@@ -35,7 +35,7 @@ public class MigrationRunner {
             throw new IllegalStateException("ENVIRONMENT must be one of " + ENVIRONMENTS + ", got: " + environment);
         }
         boolean local = environment.equals("local");
-        this.dbUrl = requireOrDefault("DB_URL", local, "jdbc:postgresql://localhost:5432/mydb");
+        this.dbUrl = requireOrDefault("DB_URL", local, "jdbc:postgresql://localhost:5432/platform");
         this.dbUser = requireOrDefault("DB_USER", local, "postgres");
         this.dbPassword = requireOrDefault("DB_PASSWORD", local, "postgres");
     }

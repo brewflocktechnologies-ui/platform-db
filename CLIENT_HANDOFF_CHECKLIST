@@ -54,7 +54,7 @@ STEP 10: Check Database Schema
     Port: 5432
     User: postgres
     Password: postgres
-    Database: mydb
+    Database: platform
 
 [ ] Verify tables exist:
     - platform.tenant (with columns: id, tenant_key, name, status, etc.)
