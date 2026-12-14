@@ -14,7 +14,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: mydb
+          POSTGRES_DB: platform
         ports:
           - 5432:5432
         options: >-
@@ -24,7 +24,7 @@ jobs:
           --health-retries 20
     env:
       ENVIRONMENT: local
-      DB_URL: jdbc:postgresql://localhost:5432/mydb
+      DB_URL: jdbc:postgresql://localhost:5432/platform
       DB_USER: postgres
       DB_PASSWORD: postgres
     steps:

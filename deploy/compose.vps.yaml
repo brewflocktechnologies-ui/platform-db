@@ -13,7 +13,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-mydb}
+      POSTGRES_DB: ${POSTGRES_DB:-platform}
       PGDATA: /var/lib/postgresql/data/pgdata
     # Preload is a server setting, so it goes on the command line (POSTGRES_INITDB_ARGS only affects initdb).
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "track_io_timing=on", "-c", "log_min_duration_statement=500"]
@@ -24,7 +24,7 @@ services:
       - postgres_data_vps:/var/lib/postgresql/data
       - ${BACKUP_DIR:-/backups/postgres}:/backups
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-postgres} -d ${POSTGRES_DB:-mydb}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-postgres} -d ${POSTGRES_DB:-platform}"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -37,7 +37,7 @@ services:
     container_name: platform-db-migrator
     environment:
       ENVIRONMENT: ${ENVIRONMENT:?set ENVIRONMENT to qa, uat or prod}
-      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-mydb}
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-platform}
       DB_USER: ${MIGRATOR_DB_USER:?set MIGRATOR_DB_USER (migrator role, not admin)}
       DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?set MIGRATOR_DB_PASSWORD}
     depends_on:

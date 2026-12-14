@@ -13,7 +13,7 @@ Requires Java 25 (`sourceCompatibility` in `build.gradle`) and Docker for the lo
 This repository has no compose file. The database server comes from the platform stack: run the `docker compose` lines in `INFRA\platform-infra`, and the Gradle lines from this repo's root. Use `.\gradlew.bat` on Windows or `./gradlew` elsewhere. `docker compose up -d` there also applies pending migrations from this checkout and then `roles.sql`.
 
 ```powershell
-docker compose up -d postgres          # local Postgres 18 on 127.0.0.1:5432, db "mydb", user/pass postgres/postgres
+docker compose up -d postgres          # local Postgres 18 on 127.0.0.1:5432, db "platform", user/pass postgres/postgres
 docker compose ps                      # wait for "healthy"
 .\gradlew.bat ddlInfo                  # migration status, DDL stream
 .\gradlew.bat ddlMigrate               # apply pending DDL
@@ -44,23 +44,17 @@ Each stream is tracked separately, so DDL and DML can be deployed on their own c
 
 **Gradle is a thin wrapper.** Every `*Info`/`*Migrate`/`*Validate`/`dbVerify` task is a `JavaExec` running `MigrationRunner` on the project's runtime classpath (`migrationTask()` helper in `build.gradle`). A non-zero exit fails the task. Don't switch these back to `ProcessBuilder` with `inheritIO`: it hung when the output was piped. The Flyway Gradle plugin is deliberately not used.
 
-**Configuration is environment variables only.** `MigrationRunner` reads `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `ENVIRONMENT` from the process environment. `ENVIRONMENT` must be `local`, `qa`, `uat` or `prod`; anything else fails at startup. Only `local` falls back to dev defaults (`mydb`/`postgres`). For any other environment, `DB_URL`, `DB_USER` and `DB_PASSWORD` are required and the runner fails fast if one is missing. Nothing loads `.env` automatically: `.env.example` is documentation, and values must be exported into the shell before running Gradle.
+**Configuration is environment variables only.** `MigrationRunner` reads `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `ENVIRONMENT` from the process environment. `ENVIRONMENT` must be `local`, `qa`, `uat` or `prod`; anything else fails at startup. Only `local` falls back to dev defaults (`platform`/`postgres`). For any other environment, `DB_URL`, `DB_USER` and `DB_PASSWORD` are required and the runner fails fast if one is missing. Nothing loads `.env` automatically: `.env.example` is documentation, and values must be exported into the shell before running Gradle.
 
 **Baselining is restricted.** `baselineOnMigrate` is off for DDL. DML baselines only if `flyway_ddl_history` already exists (DDL and DML share the default schema), or if `BASELINE_ON_MIGRATE=true` is set for a one-time adoption. `cleanDisabled(true)` is set on both streams, so `flyway clean` cannot run.
 
 **Migrations are immutable once applied.** Fixes go in new files. The client checklist's rule is compensating migrations (write a new forward migration that reverses the old one) rather than editing or deleting applied scripts. `validateOnMigrate(true)` and `outOfOrder(false)` enforce this: edited or out-of-order files fail the migrate.
 
-**Naming and ordering.** Files are `V<table#>.<script#>__<table>_<ctx>.sql`, e.g. `V1.1__tenant_ddl.sql`, `V1.2__tenant_index.sql`, `V2.1__<table2>_ddl.sql`. The number before the dot is the table's position, so it counts tables; the number after is the script order within that table. Keep the `__` separator (Flyway requires it). Each stream's versions are independent, so a DML file must still be numbered after any DDL it depends on. The DML seed scripts state their DDL dependency in a `-- Requires:` header comment, but nothing enforces that ordering across streams. `dbMigrateAll` runs DDL first for this reason.
+**Naming and ordering.** Files are `V<table#>.<script#>__<table>_<ctx>.sql`, e.g. `V1.1__tenant_ddl.sql`, `V1.2__tenant_index.sql`, `V2.1__<table2>_ddl.sql`. The number before the dot is the table's position, so it counts tables; the number after is the script order within that table. Keep the `__` separator (Flyway requires it). Each stream's versions are independent, so a DML file must still be numbered after any DDL it depends on. A DML seed script states its DDL dependency in a `-- Requires:` header comment, but nothing enforces that ordering across streams. `dbMigrateAll` runs DDL first for this reason.
 
-**Current schema.** All 26 tables live in the `platform` schema:
-- V1: `tenant` (UUID PK, unique `tenant_key`, status, audit columns), with indexes in `V1.2`.
-- V2–V6: the foundation tables from Plane PRODUCTOPS-1 (`organization`, `platform_user`, `role`, `workspace`, `subscription`). The ERD in that ticket lists more tables than its DDL defines; those are not created.
-- V7–V26: the 20 chat tables from PRODUCTOPS-5, each with DDL, index and RLS scripts. RLS is forced and keyed on `app.tenant_id`.
-- V27.1: one index per foreign key, leading on the full key column set. It is numbered after the tables because `outOfOrder(false)` rejects a new file below the highest applied version. A new foreign key needs its index in the same change. The script uses `CREATE INDEX IF NOT EXISTS`. On a database that already holds data, build these indexes with `CREATE INDEX CONCURRENTLY` first (see the header of the script). Don't use CONCURRENTLY inside Flyway: it hangs, because Flyway keeps a transaction open.
+**Current schema.** Empty. The database is `platform` and the schema is `platform` (created by `deploy/ops/bootstrap/roles.sql`). The earlier 26 tables and their seed data were removed for a fresh design; they are in git history. New migrations start again at `V1.1` in each stream. A database that still has the old Flyway history must be dropped and recreated, or `validate` fails on the missing files.
 
-Every table has `created_by` and `updated_by`; chat tables also have `comments`. Chat tables reference `platform.tenant`, but `workspace_id` and `user_id` are plain uuid columns with no FK until the ticket's review gates are resolved.
-
-DML seeds three tenants and adds a fourth (`qa-team`). Both seed files use `ON CONFLICT (tenant_key) DO NOTHING`, so re-running is safe.
+Every new table carries `tenant_id` with forced row-level security (platform-wide contract).
 
 **Image and CI.** The root `Dockerfile` builds a migrator image from `gradle installDist`; its entrypoint is `MigrationRunner`, so run it with `--action`. `.github/workflows/ci.yml` runs on every PR: it checks migration file names, migrates an empty Postgres 18, verifies, and fails if a second run applies anything. `settings.gradle` pins the root project name to `platform-db`, which the install path depends on.
 
