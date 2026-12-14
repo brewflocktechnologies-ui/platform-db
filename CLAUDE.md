@@ -29,7 +29,8 @@ Other entry points:
 - Run the CLI directly after `classes`: `java -cp <runtime classpath> com.byteflock.platformdb.cli.MigrationRunner --stream ddl --action migrate`. Actions: `info`, `validate`, `migrate`, `verify`. `--stream` is `ddl` or `dml`; omit it only for `info`/`validate`/`migrate` to run both streams, and `verify` takes no stream.
 - Single-stream validation: `.\gradlew.bat ddlValidate` / `dmlValidate`.
 - `.\gradlew.bat dbInfo` shows status for both streams (wraps `ddlInfo` and `dmlInfo`).
-- There are no test sources yet. `build.gradle` declares JUnit 4 and Testcontainers, but `src/test` does not exist, so `test` runs nothing and there is no single-test command to run.
+- `db/tests/rls.sql` checks isolation and the application role's limits; CI runs it after `roles.sql`. Run it against any database with `psql -v ON_ERROR_STOP=1 -f`; it rolls back.
+- There are no Java test sources yet. `build.gradle` declares JUnit 4 and Testcontainers, but `src/test` does not exist, so `test` runs nothing and there is no single-test command to run.
 
 ## Architecture (the big picture)
 
@@ -44,7 +45,7 @@ Each stream is tracked separately, so DDL and DML can be deployed on their own c
 
 **Gradle is a thin wrapper.** Every `*Info`/`*Migrate`/`*Validate`/`dbVerify` task is a `JavaExec` running `MigrationRunner` on the project's runtime classpath (`migrationTask()` helper in `build.gradle`). A non-zero exit fails the task. Don't switch these back to `ProcessBuilder` with `inheritIO`: it hung when the output was piped. The Flyway Gradle plugin is deliberately not used.
 
-**Configuration is environment variables only.** `MigrationRunner` reads `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `ENVIRONMENT` from the process environment. `ENVIRONMENT` must be `local`, `qa`, `uat` or `prod`; anything else fails at startup. Only `local` falls back to dev defaults (`platform`/`postgres`). For any other environment, `DB_URL`, `DB_USER` and `DB_PASSWORD` are required and the runner fails fast if one is missing. Nothing loads `.env` automatically: `.env.example` is documentation, and values must be exported into the shell before running Gradle.
+**Configuration is environment variables only.** `MigrationRunner` reads `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `ENVIRONMENT` from the process environment. `ENVIRONMENT` must be `local`, `stage`, `qa`, `uat` or `prod`; anything else fails at startup. Only `local` falls back to dev defaults (`platform`/`postgres`). For any other environment, `DB_URL`, `DB_USER` and `DB_PASSWORD` are required and the runner fails fast if one is missing. Nothing loads `.env` automatically: `.env.example` is documentation, and values must be exported into the shell before running Gradle.
 
 **Baselining is restricted.** `baselineOnMigrate` is off for DDL. DML baselines only if `flyway_ddl_history` already exists (DDL and DML share the default schema), or if `BASELINE_ON_MIGRATE=true` is set for a one-time adoption. `cleanDisabled(true)` is set on both streams, so `flyway clean` cannot run.
 

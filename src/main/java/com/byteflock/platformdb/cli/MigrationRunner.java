@@ -27,7 +27,7 @@ public class MigrationRunner {
     private final String environment;
 
     /** Allowed values for ENVIRONMENT. Only "local" may fall back to dev defaults. */
-    static final Set<String> ENVIRONMENTS = Set.of("local", "qa", "uat", "prod");
+    static final Set<String> ENVIRONMENTS = Set.of("local", "stage", "qa", "uat", "prod");
 
     public MigrationRunner() {
         this.environment = System.getenv().getOrDefault("ENVIRONMENT", "local");
@@ -73,6 +73,8 @@ public class MigrationRunner {
                 .baselineOnMigrate(allowBaseline(stream))
                 .baselineVersion("0")
                 .baselineDescription("Baseline")
+                // A wrong working directory must fail, not report "up to date" with nothing found
+                .failOnMissingLocations(true)
                 .outOfOrder(false)
                 .validateOnMigrate(true)
                 .cleanDisabled(true)  // Never allow flyway clean, in any environment
