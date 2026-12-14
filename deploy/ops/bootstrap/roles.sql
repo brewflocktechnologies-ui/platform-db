@@ -39,16 +39,23 @@ CREATE SCHEMA IF NOT EXISTS platform AUTHORIZATION platform_migrator;
 -- PostgreSQL 15+ no longer grants CREATE on public by default, so grant it to the migrator only.
 GRANT CREATE ON SCHEMA public TO platform_migrator;
 
--- 3. App role: data access only, no DDL.
-GRANT USAGE ON SCHEMA platform TO platform_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA platform TO platform_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA platform TO platform_app;
+-- 3. App access: data only, no DDL. Table rights belong to platform_app_rw and are granted table by table in
+-- the migrations. platform_app, the login, is a member of it.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_app_rw') THEN
+        CREATE ROLE platform_app_rw NOLOGIN NOBYPASSRLS;
+    END IF;
+END
+$$;
+GRANT platform_app_rw TO platform_app;
+GRANT USAGE ON SCHEMA platform TO platform_app_rw;
 
--- 4. Objects created later by the migrator inherit the same grants.
-ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO platform_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform
-    GRANT USAGE, SELECT ON SEQUENCES TO platform_app;
+-- 4. An earlier version of this file gave platform_app every table: take that back.
+REVOKE ALL ON ALL TABLES IN SCHEMA platform FROM platform_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA platform FROM platform_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform REVOKE ALL ON TABLES FROM platform_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE platform_migrator IN SCHEMA platform REVOKE ALL ON SEQUENCES FROM platform_app;
 
 -- 5. Limits for the app role's sessions. They apply to sessions opened after this runs, so restart
 --    the application (or recycle its pool) afterwards. The migrator keeps the unlimited defaults.

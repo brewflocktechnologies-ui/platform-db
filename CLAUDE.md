@@ -52,9 +52,9 @@ Each stream is tracked separately, so DDL and DML can be deployed on their own c
 
 **Naming and ordering.** Files are `V<table#>.<script#>__<table>_<ctx>.sql`, e.g. `V1.1__tenant_ddl.sql`, `V1.2__tenant_index.sql`, `V2.1__<table2>_ddl.sql`. The number before the dot is the table's position, so it counts tables; the number after is the script order within that table. Keep the `__` separator (Flyway requires it). Each stream's versions are independent, so a DML file must still be numbered after any DDL it depends on. A DML seed script states its DDL dependency in a `-- Requires:` header comment, but nothing enforces that ordering across streams. `dbMigrateAll` runs DDL first for this reason.
 
-**Current schema.** Empty. The database is `platform` and the schema is `platform` (created by `deploy/ops/bootstrap/roles.sql`). The earlier 26 tables and their seed data were removed for a fresh design; they are in git history. New migrations start again at `V1.1` in each stream. A database that still has the old Flyway history must be dropped and recreated, or `validate` fails on the missing files.
+**Current schema.** 20 tables in schema `platform` of database `platform` (PRODUCTOPS-9): tenants, users, plans, roles, organizations, workspaces, subscriptions, audit and outbox. No chat tables yet. Table rights are granted per table to `platform_app_rw` in the migrations; the login `platform_app` is a member (`deploy/ops/bootstrap/roles.sql`). A database that still has an older Flyway history must be dropped and recreated, or `validate` fails on the missing files.
 
-Every new table carries `tenant_id` with forced row-level security (platform-wide contract).
+Every new tenant-owned table carries `tenant_id` with forced row-level security (platform-wide contract). `tenant`, `platform_user`, `external_identity` and the reference tables are global.
 
 **Image and CI.** The root `Dockerfile` builds a migrator image from `gradle installDist`; its entrypoint is `MigrationRunner`, so run it with `--action`. `.github/workflows/ci.yml` runs on every PR: it checks migration file names, migrates an empty Postgres 18, verifies, and fails if a second run applies anything. `settings.gradle` pins the root project name to `platform-db`, which the install path depends on.
 
