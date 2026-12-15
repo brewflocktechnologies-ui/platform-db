@@ -8,6 +8,10 @@ A Flyway-based PostgreSQL migration repository. Schema (DDL) and data (DML) chan
 
 Requires Java 25 (`sourceCompatibility` in `build.gradle`) and Docker for the local database.
 
+## Branches and pull requests
+
+Always create the story branch `story/<KEY>` from the latest `origin/dev`, and open its pull request against `dev` (`gh pr create --base dev`; GitHub's default is still `main`). Never branch from or open a pull request against `main`; moving `dev` into `main` is a separate step, done only when asked.
+
 ## Commands
 
 This repository has no compose file. The database server comes from the platform stack: run the `docker compose` lines in `INFRA\platform-infra`, and the Gradle lines from this repo's root. Use `.\gradlew.bat` on Windows or `./gradlew` elsewhere. `docker compose up -d` there also applies pending migrations from this checkout and then `roles.sql`.
