@@ -13,9 +13,10 @@ BEGIN
         RAISE EXCEPTION 'a table with tenant_id lacks forced row-level security';
     END IF;
     -- Every policy restricts to the tenant of the transaction, except these: three restrict to its user, and
-    -- unscoped_read (checked below) lets a worker find the tenants with due chat work (adr-002)
+    -- unscoped_read (checked below) lets a worker find the tenants with due chat work (adr-002), and
+    -- platform_admin_read (checked below) lets a verified platform administrator read the tenant registry
     IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform'
-                 AND policyname NOT IN ('member_read', 'own_memberships', 'own_requests', 'unscoped_read')
+                 AND policyname NOT IN ('member_read', 'own_memberships', 'own_requests', 'unscoped_read', 'platform_admin_read')
                  AND (qual IS NULL OR with_check IS NULL
                       OR qual NOT LIKE '%app.tenant_id%' OR with_check NOT LIKE '%app.tenant_id%')) THEN
         RAISE EXCEPTION 'a policy does not restrict both reads and writes to app.tenant_id';
@@ -29,6 +30,14 @@ BEGIN
                  AND (tablename <> 'chat_pending_work' OR cmd <> 'SELECT'
                       OR qual <> '(NULLIF(current_setting(''app.tenant_id''::text, true), ''''::text) IS NULL)')) THEN
         RAISE EXCEPTION 'unscoped_read is not a read of chat_pending_work limited to sessions without a tenant';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform' AND policyname = 'platform_admin_read'
+                 AND (tablename NOT IN ('tenant', 'tenant_membership', 'subscription', 'tenant_audit_event') OR cmd <> 'SELECT'
+                      OR qual NOT LIKE '%app.platform_admin%' OR qual NOT LIKE '%app.tenant_id%' OR with_check IS NOT NULL)) THEN
+        RAISE EXCEPTION 'platform_admin_read is not a read-only policy on the registry tables, tied to app.platform_admin';
+    END IF;
+    IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'platform' AND policyname = 'platform_admin_read') <> 4 THEN
+        RAISE EXCEPTION 'platform_admin_read must exist on exactly tenant, tenant_membership, subscription and tenant_audit_event';
     END IF;
     -- What a session without a tenant can read must stay ids and times
     IF (SELECT array_agg(column_name::text ORDER BY column_name::text) FROM information_schema.columns
@@ -171,6 +180,39 @@ BEGIN
         RAISE EXCEPTION 'the application role can disable row-level security';
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
+END
+$$;
+
+-- The registry: a platform administrator reads every tenant, and only reads
+DO $$
+DECLARE
+    a constant uuid := '00000000-0000-4000-8000-ffffffffff0a';
+    b constant uuid := '00000000-0000-4000-8000-ffffffffff0b';
+BEGIN
+    PERFORM set_config('app.tenant_id', '', true);
+    PERFORM set_config('app.user_id', '', true);
+    PERFORM set_config('app.platform_admin', 'off', true);
+    IF (SELECT count(*) FROM platform.tenant) <> 0 OR (SELECT count(*) FROM platform.tenant_membership) <> 0 THEN
+        RAISE EXCEPTION 'tenants are visible without the platform-admin setting';
+    END IF;
+    PERFORM set_config('app.platform_admin', 'on', true);
+    IF (SELECT array_agg(id ORDER BY id) FROM platform.tenant WHERE id IN (a, b)) IS DISTINCT FROM ARRAY[a, b]
+       OR (SELECT count(*) FROM platform.tenant_membership WHERE tenant_id IN (a, b)) <> 2 THEN
+        RAISE EXCEPTION 'a platform administrator does not see every tenant and its memberships';
+    END IF;
+    UPDATE platform.tenant SET name = 'x';
+    IF FOUND THEN
+        RAISE EXCEPTION 'a tenant was written through the platform-admin read policy';
+    END IF;
+    UPDATE platform.tenant_membership SET status = 'REVOKED';
+    IF FOUND THEN
+        RAISE EXCEPTION 'a membership was written through the platform-admin read policy';
+    END IF;
+    -- The setting never widens a selected tenant
+    PERFORM set_config('app.tenant_id', a::text, true);
+    IF (SELECT array_agg(id) FROM platform.tenant) IS DISTINCT FROM ARRAY[a] THEN
+        RAISE EXCEPTION 'the platform-admin setting widened a selected tenant';
+    END IF;
 END
 $$;
 
