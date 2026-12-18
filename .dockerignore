@@ -1,8 +1,14 @@
 .git
+.github
 .gradle
 build
 .idea
 .vscode
 .env
-deploy/environments/*.env
+.env.*
+!.env.example
+deploy
+*.md
+Dockerfile
+.dockerignore
 **/*.log
