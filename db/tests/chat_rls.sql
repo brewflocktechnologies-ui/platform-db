@@ -47,6 +47,8 @@ BEGIN
         CONTINUE WHEN w.o = 'a2';
         INSERT INTO platform.chat_widget_site (id, tenant_id, workspace_id, inbox_id, name, public_key)
             VALUES (pg_temp.id('70000000', w.o), t, ws, pg_temp.id('40000000', w.o), 'site', t || '.' || w.o);
+        INSERT INTO platform.chat_widget_config (tenant_id, workspace_id, widget_site_id, settings)
+            VALUES (t, ws, pg_temp.id('70000000', w.o), jsonb_build_object('data-brand', w.o));
         INSERT INTO platform.chat_visitor_session (tenant_id, workspace_id, widget_site_id, contact_id, token_hash, expires_at)
             VALUES (t, ws, pg_temp.id('70000000', w.o), pg_temp.id('50000000', w.o), '\x01', now() + interval '1 hour');
         INSERT INTO platform.chat_agent (tenant_id, user_id) VALUES (t, u);
@@ -81,8 +83,8 @@ DO $$
 DECLARE
     t text; n bigint;
 BEGIN
-    IF (SELECT count(*) FROM chat_table) <> 15 THEN
-        RAISE EXCEPTION 'expected 15 chat tables; add the new one to the fixtures';
+    IF (SELECT count(*) FROM chat_table) <> 16 THEN
+        RAISE EXCEPTION 'expected 16 chat tables; add the new one to the fixtures';
     END IF;
     FOR t IN SELECT name FROM chat_table LOOP
         EXECUTE format('SELECT count(DISTINCT tenant_id) FROM platform.%I', t) INTO n;
@@ -149,6 +151,19 @@ BEGIN
         a, pg_temp.id('30000000', 'b1')));
     PERFORM pg_temp.refused('23503', format(
         'INSERT INTO platform.chat_agent (tenant_id, user_id) VALUES (%L, %L)', a, pg_temp.id('10000000', 'b1')));
+
+    -- the widget configuration of tenant B's site: not readable, not writable, and its site is not a parent for A
+    IF EXISTS (SELECT 1 FROM platform.chat_widget_config WHERE widget_site_id = pg_temp.id('70000000', 'b1')) THEN
+        RAISE EXCEPTION 'tenant A reads tenant B''s widget configuration';
+    END IF;
+    UPDATE platform.chat_widget_config SET settings = '{}' WHERE widget_site_id = pg_temp.id('70000000', 'b1');
+    IF FOUND THEN RAISE EXCEPTION 'tenant A changed tenant B''s widget configuration'; END IF;
+    PERFORM pg_temp.refused('42501', format(
+        'INSERT INTO platform.chat_widget_config (tenant_id, workspace_id, widget_site_id) VALUES (%L, %L, %L)',
+        b, pg_temp.id('30000000', 'b1'), pg_temp.id('70000000', 'b1')));
+    PERFORM pg_temp.refused('23503', format(
+        'INSERT INTO platform.chat_widget_config (tenant_id, workspace_id, widget_site_id) VALUES (%L, %L, %L)',
+        a, pg_temp.id('30000000', 'a1'), pg_temp.id('70000000', 'b1')));
 END
 $$;
 
@@ -285,6 +300,17 @@ BEGIN
     PERFORM pg_temp.refused('23505', format(
         'INSERT INTO platform.chat_visitor_session (tenant_id, workspace_id, widget_site_id, contact_id, token_hash, expires_at) VALUES (%L, %L, %L, %L, %L, now())',
         a, ws, pg_temp.id('70000000', 'a1'), pg_temp.id('50000000', 'a1'), '\x01'));
+
+    -- one widget configuration per site; settings is a JSON object of at most 32 KiB
+    PERFORM pg_temp.refused('23505', format(
+        'INSERT INTO platform.chat_widget_config (tenant_id, workspace_id, widget_site_id) VALUES (%L, %L, %L)',
+        a, ws, pg_temp.id('70000000', 'a1')));
+    PERFORM pg_temp.refused('23514', 'UPDATE platform.chat_widget_config SET settings = ''[]''');
+    PERFORM pg_temp.refused('23514', 'UPDATE platform.chat_widget_config SET settings = ''"x"''');
+    PERFORM pg_temp.refused('23514', format(
+        'UPDATE platform.chat_widget_config SET settings = jsonb_build_object(''data-x'', %L)', repeat('x', 32768)));
+    UPDATE platform.chat_widget_config SET settings = jsonb_build_object('data-x', repeat('x', 32000)), updated_at = now();
+    IF NOT FOUND THEN RAISE EXCEPTION 'the widget configuration was not updated'; END IF;
 
     -- capacity may drop below what the agent already holds; counters never go negative
     UPDATE platform.chat_agent SET active_count = 2, reserved_count = 1;
