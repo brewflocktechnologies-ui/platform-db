@@ -7,9 +7,18 @@
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine
     container_name: platform-db-postgres
     restart: unless-stopped
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
+    shm_size: 256m
+    stop_grace_period: 60s
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     environment:
       POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD}
@@ -43,6 +52,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks:
       - platform-db-net
     profiles:
