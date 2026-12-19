@@ -33,6 +33,11 @@ BEGIN
        OR has_function_privilege('platform_app', 'agent.enter_tenant(text, text, uuid)', 'EXECUTE') THEN
         RAISE EXCEPTION 'platform_app can reach schema agent';
     END IF;
+    -- What was recorded stays as it was recorded
+    IF has_table_privilege('agent_app', 'agent.audit_event', 'UPDATE, DELETE, TRUNCATE')
+       OR has_table_privilege('agent_app', 'agent.tool_execution', 'UPDATE, DELETE, TRUNCATE') THEN
+        RAISE EXCEPTION 'the agent role can rewrite its own records';
+    END IF;
 END
 $$;
 
