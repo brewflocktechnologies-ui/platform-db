@@ -23,4 +23,4 @@ REVOKE CONNECT, TEMPORARY ON DATABASE unleash FROM PUBLIC;
 -- Keep those service roles out of the application database: by default anyone may connect to a database.
 SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', current_database())\gexec
 SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I', current_database(), rolname)
-  FROM pg_roles WHERE rolname IN ('platform_app', 'platform_migrator', 'platform_monitor')\gexec
+  FROM pg_roles WHERE rolname IN ('platform_app', 'platform_migrator', 'platform_monitor', 'agent_app')\gexec
