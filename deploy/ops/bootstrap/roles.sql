@@ -6,6 +6,7 @@
 --        -v migrator_password="$MIGRATOR_PW" -v app_password="$APP_PW" -f ops/bootstrap/roles.sql
 --
 -- Optional: -v monitor_password="$MONITOR_PW" also creates the read-only platform_monitor role (section 6).
+-- Optional: -v agent_password="$AGENT_PW" also creates agent_app, the login of the AI agent service (section 7).
 --
 -- Idempotent: safe to re-run; it creates missing roles and resets their passwords.
 
@@ -79,4 +80,35 @@ END
 $$;
 ALTER ROLE platform_monitor PASSWORD :'monitor_password';
 GRANT pg_monitor TO platform_monitor;
+\endif
+
+-- 7. The AI agent service (AI/platform-aiagent), created only when a password is passed (-v agent_password=...).
+--    Its own login, not platform_app: it alone reads and writes schema agent, and has no right on schema
+--    platform (it enters a tenant through agent.enter_tenant). Table rights belong to agent_app_rw and are
+--    granted table by table in the migrations. Same session limits as platform_app.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_app_rw') THEN
+        CREATE ROLE agent_app_rw NOLOGIN NOBYPASSRLS;
+    END IF;
+END
+$$;
+\if :{?agent_password}
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_app') THEN
+        CREATE ROLE agent_app LOGIN NOBYPASSRLS;
+    END IF;
+END
+$$;
+ALTER ROLE agent_app PASSWORD :'agent_password';
+GRANT agent_app_rw TO agent_app;
+ALTER ROLE agent_app SET statement_timeout = '60s';
+ALTER ROLE agent_app SET lock_timeout = '10s';
+ALTER ROLE agent_app SET idle_in_transaction_session_timeout = '60s';
+DO $$
+BEGIN
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO agent_app', current_database());
+END
+$$;
 \endif
