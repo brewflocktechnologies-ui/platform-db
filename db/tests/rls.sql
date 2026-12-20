@@ -16,7 +16,7 @@ BEGIN
     -- unscoped_read (checked below) lets a worker find the tenants with due chat work (adr-002), and
     -- platform_admin_read (checked below) lets a verified platform administrator read the tenant registry
     IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform'
-                 AND policyname NOT IN ('member_read', 'own_memberships', 'own_requests', 'unscoped_read', 'platform_admin_read')
+                 AND policyname NOT IN ('member_read', 'own_memberships', 'own_requests', 'unscoped_read', 'platform_admin_read', 'public_lookup')
                  AND (qual IS NULL OR with_check IS NULL
                       OR qual NOT LIKE '%app.tenant_id%' OR with_check NOT LIKE '%app.tenant_id%')) THEN
         RAISE EXCEPTION 'a policy does not restrict both reads and writes to app.tenant_id';
@@ -30,6 +30,12 @@ BEGIN
                  AND (tablename <> 'chat_pending_work' OR cmd <> 'SELECT'
                       OR qual <> '(NULLIF(current_setting(''app.tenant_id''::text, true), ''''::text) IS NULL)')) THEN
         RAISE EXCEPTION 'unscoped_read is not a read of chat_pending_work limited to sessions without a tenant';
+    END IF;
+    -- public_lookup (design studio): public routes carry no tenant yet; they may read only the ids of published systems
+    IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform' AND policyname = 'public_lookup'
+                 AND (tablename <> 'design_system_directory' OR cmd <> 'SELECT'
+                      OR qual <> '((NULLIF(current_setting(''app.tenant_id''::text, true), ''''::text) IS NULL) AND published)')) THEN
+        RAISE EXCEPTION 'public_lookup is not a read of the published design_system_directory rows, limited to sessions without a tenant';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'platform' AND policyname = 'platform_admin_read'
                  AND (tablename NOT IN ('tenant', 'tenant_membership', 'subscription', 'tenant_audit_event') OR cmd <> 'SELECT'

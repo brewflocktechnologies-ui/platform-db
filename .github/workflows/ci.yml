@@ -67,6 +67,7 @@ jobs:
           run -v app_password=ci-only -v migrator_password=ci-only -f deploy/ops/bootstrap/roles.sql
           run -f db/tests/rls.sql
           run -f db/tests/chat_rls.sql
+          run -f db/tests/design_rls.sql
 
       - name: Build migrator image
         run: docker build -t platform-db-migrator:ci .
