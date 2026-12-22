@@ -38,6 +38,12 @@ BEGIN
        OR has_table_privilege('agent_app', 'agent.tool_execution', 'UPDATE, DELETE, TRUNCATE') THEN
         RAISE EXCEPTION 'the agent role can rewrite its own records';
     END IF;
+    -- A published definition stays as a run was answered with it; an agent is archived, never removed
+    IF has_table_privilege('agent_app', 'agent.agent_version', 'UPDATE, DELETE, TRUNCATE')
+       OR has_table_privilege('agent_app', 'agent.agent', 'DELETE, TRUNCATE')
+       OR has_table_privilege('agent_app', 'agent.agent_alias', 'DELETE, TRUNCATE') THEN
+        RAISE EXCEPTION 'the agent role can rewrite a published agent definition or remove an agent';
+    END IF;
 END
 $$;
 
@@ -56,6 +62,13 @@ INSERT INTO platform.tenant_membership (tenant_id, user_id, role_code, status) V
     ('00000000-0000-4000-8000-ffffffffff0a', '10000000-0000-4000-8000-ffffffffff02', 'TENANT_OWNER', 'REVOKED');
 INSERT INTO agent.conversation (id, tenant_id, user_id) VALUES
     ('40000000-0000-4000-8000-ffffffffff0b', '00000000-0000-4000-8000-ffffffffff0b', '10000000-0000-4000-8000-ffffffffff01');
+INSERT INTO agent.model_credential (tenant_id, provider, key_hint, created_by) VALUES
+    ('00000000-0000-4000-8000-ffffffffff0b', 'anthropic', 'aaaa', 'test');
+INSERT INTO agent.agent (id, tenant_id, slug, name) VALUES
+    ('50000000-0000-4000-8000-ffffffffff0b', '00000000-0000-4000-8000-ffffffffff0b', 'support', 'Support');
+INSERT INTO agent.agent_version (id, tenant_id, agent_id, version, definition, digest, created_by) VALUES
+    ('60000000-0000-4000-8000-ffffffffff0b', '00000000-0000-4000-8000-ffffffffff0b',
+     '50000000-0000-4000-8000-ffffffffff0b', 1, '{}', repeat('0', 64), 'test');
 
 SET LOCAL ROLE agent_app;
 
@@ -113,6 +126,48 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'tenant A deleted a conversation of tenant B';
     END IF;
+    -- A tenant's own provider key: that B has one is B's to know
+    IF (SELECT count(*) FROM agent.model_credential) <> 0 THEN
+        RAISE EXCEPTION 'tenant A sees that tenant B has a provider key';
+    END IF;
+    INSERT INTO agent.model_credential (tenant_id, provider, key_hint, created_by) VALUES (a, 'anthropic', 'bbbb', 'test');
+    BEGIN
+        INSERT INTO agent.model_credential (tenant_id, provider, key_hint, created_by) VALUES (b, 'gemini', 'cccc', 'test');
+        RAISE EXCEPTION 'tenant A recorded a provider key for tenant B';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    -- The registry: tenant A sees its own agent, cannot name B's version, and cannot write one for B
+    IF (SELECT count(*) FROM agent.agent) <> 0 OR (SELECT count(*) FROM agent.agent_version) <> 0 THEN
+        RAISE EXCEPTION 'tenant A sees an agent of tenant B';
+    END IF;
+    INSERT INTO agent.agent (id, tenant_id, slug, name)
+        VALUES ('50000000-0000-4000-8000-ffffffffff0a', a, 'support', 'Support');
+    INSERT INTO agent.agent_version (id, tenant_id, agent_id, version, definition, digest, created_by)
+        VALUES ('60000000-0000-4000-8000-ffffffffff0a', a, '50000000-0000-4000-8000-ffffffffff0a', 1, '{}',
+                repeat('0', 64), 'test');
+    INSERT INTO agent.agent_alias (tenant_id, agent_id, alias, version_id, updated_by)
+        VALUES (a, '50000000-0000-4000-8000-ffffffffff0a', 'production', '60000000-0000-4000-8000-ffffffffff0a', 'test');
+    BEGIN
+        INSERT INTO agent.agent (tenant_id, slug, name) VALUES (b, 'support', 'Support');
+        RAISE EXCEPTION 'tenant A wrote an agent for tenant B';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+        -- The version of tenant B's agent, as an alias of tenant A's agent
+        UPDATE agent.agent_alias SET version_id = '60000000-0000-4000-8000-ffffffffff0b';
+        RAISE EXCEPTION 'tenant A pointed an alias at a version of tenant B';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE agent.conversation SET agent_id = '50000000-0000-4000-8000-ffffffffff0b';
+        RAISE EXCEPTION 'tenant A gave its conversation to an agent of tenant B';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE agent.agent_version SET definition = '{"changed": true}';
+        RAISE EXCEPTION 'the agent role changed a published definition';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
     BEGIN
         CREATE TABLE agent.rls_test (i int);
         RAISE EXCEPTION 'the agent role can create tables';
