@@ -1,4 +1,4 @@
--- Databases for third-party services of the platform stack (Keycloak, Unleash, Langfuse). Run as the database admin,
+-- Databases for third-party services of the platform stack (Keycloak, Unleash, Langfuse, LiteLLM). Run as the database admin,
 -- like roles.sql. Each service owns its database and creates its own tables; none of them touches the
 -- application database. Idempotent. A database is created only when its password is passed:
 --   psql ... -v keycloak_password="$KC_PW" -v unleash_password="$UNLEASH_PW" -v langfuse_password="$LF_PW" \
@@ -28,6 +28,15 @@ SELECT 'CREATE ROLE langfuse LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHE
 ALTER ROLE langfuse PASSWORD :'langfuse_password';
 SELECT 'CREATE DATABASE langfuse OWNER langfuse' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'langfuse')\gexec
 REVOKE CONNECT, TEMPORARY ON DATABASE langfuse FROM PUBLIC;
+\endif
+
+-- LiteLLM (the model gateway of the AI agent service, AI/platform-aiagent): needed only when tenants give
+-- their own provider keys, which the gateway keeps in its own database, encrypted with its salt key.
+\if :{?litellm_password}
+SELECT 'CREATE ROLE litellm LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'litellm')\gexec
+ALTER ROLE litellm PASSWORD :'litellm_password';
+SELECT 'CREATE DATABASE litellm OWNER litellm' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'litellm')\gexec
+REVOKE CONNECT, TEMPORARY ON DATABASE litellm FROM PUBLIC;
 \endif
 
 -- Keep those service roles out of the application database: by default anyone may connect to a database.
