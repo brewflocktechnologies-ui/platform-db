@@ -8,6 +8,10 @@ A Flyway-based PostgreSQL migration repository. Schema (DDL) and data (DML) chan
 
 Requires Java 25 (`sourceCompatibility` in `build.gradle`) and Docker for the local database.
 
+## Skills
+
+Skills live in the central `platform-skills` plugin ([brewflocktechnologies-ui/platform-skills](https://github.com/brewflocktechnologies-ui/platform-skills)), not in this repository. Load it with `claude --plugin-dir <your clone>`, or set `CLAUDE_CODE_PLUGIN_DIRS` to the clone. Invoke a skill as `platform-skills:<name>`. For this repository: `platform-skills:flyway-migration`.
+
 ## Branches and pull requests
 
 Always create the story branch `story/<KEY>` from the latest `origin/dev`, and open its pull request against `dev` (`gh pr create --base dev`; GitHub's default is still `main`). Never branch from or open a pull request against `main`; moving `dev` into `main` is a separate step, done only when asked.
